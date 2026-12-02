@@ -23,6 +23,8 @@ function ProductFormPage() {
   const formRef = useRef<HTMLFormElement>(null);
 
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState("");
   const [existing, setExisting] = useState<Product | null>(null);
   const [loading, setLoading] = useState(editing);
   const [titre, setTitre] = useState("");
@@ -39,10 +41,31 @@ function ProductFormPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     productService
       .listCategories(true)
-      .then(setCategories)
-      .catch(() => setError("Impossible de charger les catégories"));
+      .then((loadedCategories) => {
+        if (cancelled) return;
+        setCategories(loadedCategories);
+        if (loadedCategories.length === 0) {
+          setCategoriesError(
+            "Aucune catégorie n'est disponible. Vérifiez que le backend KAKO est lancé et que les catégories sont initialisées."
+          );
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setCategoriesError(
+            `Impossible de charger les catégories : ${errorMessage(err)}. Vérifiez l'adresse API du frontend et que le backend KAKO est lancé.`
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCategoriesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Mode modification : préremplit le formulaire avec l'annonce du vendeur
@@ -236,7 +259,16 @@ function ProductFormPage() {
           <label htmlFor="p-categorie" className="mb-1.5 block text-sm font-semibold text-space-cadet">
             Catégorie
           </label>
-          <CategorySelect id="p-categorie" categories={categories} value={categorie} onChange={setCategorie} required />
+          <CategorySelect
+            id="p-categorie"
+            categories={categories}
+            value={categorie}
+            onChange={setCategorie}
+            placeholder={categoriesLoading ? "Chargement des catégories…" : undefined}
+            disabled={categoriesLoading || categories.length === 0}
+            required
+          />
+          {categoriesError && <p role="alert" className="mt-2 text-sm text-rose-700">{categoriesError}</p>}
         </div>
 
         <div className="sm:col-span-2">

@@ -1,4 +1,4 @@
-const apiBaseUrl: string = import.meta.env.VITE_API_URL ?? "http://localhost:3000/api";
+const apiBaseUrl: string = import.meta.env.VITE_API_URL ?? "http://localhost:3001/api";
 
 // Adresse du serveur sans le suffixe /api : sert à afficher les images (/uploads/...)
 const apiOrigin = apiBaseUrl.replace(/\/api\/?$/, "");

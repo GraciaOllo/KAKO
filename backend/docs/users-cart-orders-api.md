@@ -1,6 +1,6 @@
 # API Utilisateurs, Panier et Commandes
 
-Base : `http://localhost:3000/api`. Routes protégées : en-tête `Authorization: Bearer <jeton>`.
+Base : `http://localhost:3001/api`. Routes protégées : en-tête `Authorization: Bearer <jeton>`.
 Erreurs : `{ "message": "..." }` avec les codes 400 (données invalides), 401 (non connecté), 403 (interdit), 404, 409 (conflit).
 Les routes Produits et Catégories sont décrites dans `products-api.md`.
 

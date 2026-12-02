@@ -9,16 +9,18 @@ interface CategorySelectProps {
   /** libellé de l'option vide (ex. « Toutes les catégories ») ; absent = choix obligatoire */
   placeholder?: string;
   required?: boolean;
+  disabled?: boolean;
 }
 
 // Liste déroulante des catégories : les sous-catégories sont indentées sous leur parent
-function CategorySelect({ id, categories, value, onChange, placeholder, required }: CategorySelectProps) {
+function CategorySelect({ id, categories, value, onChange, placeholder, required, disabled }: CategorySelectProps) {
   return (
     <select
       id={id}
       className={inputClass}
       value={value}
       required={required}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
     >
       <option value="">{placeholder ?? "Choisir une catégorie"}</option>

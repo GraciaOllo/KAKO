@@ -1,6 +1,6 @@
 # API Produits et Catégories (Membre 6)
 
-Base : `VITE_API_URL` (ex. `http://localhost:3000/api`). Les routes protégées demandent l'en-tête
+Base : `VITE_API_URL` (ex. `http://localhost:3001/api`). Les routes protégées demandent l'en-tête
 `Authorization: Bearer <jeton>`. Erreurs : `{ "message": "..." }` avec les codes 400, 401, 403, 404, 409.
 
 ## Catégories
@@ -63,7 +63,7 @@ Ne pas fixer `Content-Type` à la main avec `FormData` : le navigateur ajoute la
 
 Réponse : `{ data: Product[], total, page, pages }`. Chaque produit contient `categorie` (`nom`, `slug`) et `vendeur`
 (`nom`, `ville`). Les images sont des chemins relatifs (`/uploads/xxx.jpg`) : les afficher avec l'adresse du serveur
-sans le préfixe `/api` (ex. `http://localhost:3000/uploads/xxx.jpg`).
+sans le préfixe `/api` (ex. `http://localhost:3001/uploads/xxx.jpg`).
 
 ## Branchement dans l'application (à faire par le backend utilisateurs / intégration)
 

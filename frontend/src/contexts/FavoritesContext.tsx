@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Product } from "../types";
+import { useAuth } from "./AuthContext";
 
-const STORAGE_KEY = "kako_favorites";
+const LEGACY_STORAGE_KEY = "kako_favorites";
+const STORAGE_KEY_PREFIX = "kako_favorites:";
 
 interface FavoritesContextValue {
   favorites: Product[];
@@ -14,9 +16,9 @@ interface FavoritesContextValue {
 
 const FavoritesContext = createContext<FavoritesContextValue | null>(null);
 
-function load(): Product[] {
+function load(storageKey: string): Product[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? (parsed as Product[]) : [];
   } catch {
@@ -24,25 +26,30 @@ function load(): Product[] {
   }
 }
 
-function save(items: Product[]): void {
+function save(storageKey: string, items: Product[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    localStorage.setItem(storageKey, JSON.stringify(items));
   } catch {
     /* stockage indisponible : les favoris restent valables pour la session */
   }
 }
 
-// Favoris enregistrés dans le navigateur (aucun appel serveur) : on garde un instantané de l'annonce
-export function FavoritesProvider({ children }: { children: ReactNode }) {
-  const [favorites, setFavorites] = useState<Product[]>(load);
+function ScopedFavoritesProvider({
+  children,
+  storageKey,
+}: {
+  children: ReactNode;
+  storageKey: string;
+}) {
+  const [favorites, setFavorites] = useState<Product[]>(() => load(storageKey));
 
   const update = useCallback((updater: (current: Product[]) => Product[]) => {
     setFavorites((current) => {
       const next = updater(current);
-      save(next);
+      save(storageKey, next);
       return next;
     });
-  }, []);
+  }, [storageKey]);
 
   const isFavorite = useCallback((id: string) => favorites.some((p) => p._id === id), [favorites]);
 
@@ -64,6 +71,27 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
   );
 
   return <FavoritesContext.Provider value={value}>{children}</FavoritesContext.Provider>;
+}
+
+// Les instantanés restent locaux, mais chaque compte utilise un espace de stockage distinct.
+export function FavoritesProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const scope = user?._id ?? "guest";
+  const storageKey = `${STORAGE_KEY_PREFIX}${scope}`;
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch (error) {
+      console.warn("Impossible de supprimer les anciens favoris partagés du navigateur.", error);
+    }
+  }, []);
+
+  return (
+    <ScopedFavoritesProvider key={scope} storageKey={storageKey}>
+      {children}
+    </ScopedFavoritesProvider>
+  );
 }
 
 export function useFavorites(): FavoritesContextValue {
