@@ -28,8 +28,11 @@ export const getMySales = (params: OrderListParams = {}) =>
 
 export const getOrder = (id: string) => apiFetch<Order>(`/orders/${id}`);
 
-export const updateOrderStatus = (id: string, statut: "PAYEE" | "EXPEDIEE" | "LIVREE") =>
+export const updateOrderStatus = (id: string, statut: "EXPEDIEE") =>
   apiFetch<Order>(`/orders/${id}/statut`, { method: "PATCH", body: { statut } });
+
+export const confirmDelivery = (id: string, commentaire?: string) =>
+  apiFetch<Order>(`/orders/${id}/confirmer-livraison`, { method: "PATCH", body: { commentaire } });
 
 export const cancelOrder = (id: string) =>
   apiFetch<Order>(`/orders/${id}/annuler`, { method: "PATCH" });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, LoaderCircle, LockKeyhole, Minus, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Alert, FormField, accentButton, card, inputClass, primaryButton, secondaryButton } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { useCart } from "../contexts/CartContext";
@@ -24,6 +24,7 @@ function CartPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [paymentStage, setPaymentStage] = useState<"idle" | "processing" | "secured">("idle");
 
   const run = async (id: string | null, action: () => Promise<void>) => {
     setError("");
@@ -41,14 +42,19 @@ function CartPage() {
     event.preventDefault();
     setError("");
     setSubmitting(true);
+    setPaymentStage("processing");
     try {
+      await new Promise((resolve) => window.setTimeout(resolve, 900));
       await orderService.createOrders({
         modePaiement,
         adresseLivraison: { ville: ville.trim(), adresse: adresse.trim(), telephone: telephone.trim() || undefined },
       });
+      setPaymentStage("secured");
       await refresh();
+      await new Promise((resolve) => window.setTimeout(resolve, 700));
       navigate("/commandes", { state: { nouvelle: true } });
     } catch (err) {
+      setPaymentStage("idle");
       setError(errorMessage(err));
       await refresh().catch(() => undefined); // le stock a pu changer : on réaffiche l'état réel du panier
     } finally {
@@ -178,9 +184,15 @@ function CartPage() {
               </label>
             ))}
           </div>
-          <p className="mt-2 text-xs text-space-cadet/60">
-            Version de démonstration : le paiement est confirmé avec le vendeur, aucun débit n'est effectué.
-          </p>
+          <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+            <p className="flex items-start gap-2 font-semibold">
+              <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              Paiement sécurisé simulé
+            </p>
+            <p className="mt-1 leading-5">
+              Aucun débit réel n'est effectué. Le montant est conservé sur la plateforme jusqu’à la confirmation de livraison puis validé par un administrateur.
+            </p>
+          </div>
         </fieldset>
 
         {cart.indisponibles > 0 && (
@@ -189,9 +201,41 @@ function CartPage() {
         {error && <Alert kind="error">{error}</Alert>}
 
         <button type="submit" className={`${accentButton} w-full`} disabled={submitting || cart.indisponibles > 0}>
-          {submitting ? "Validation…" : "Valider la commande"}
+          <LockKeyhole size={17} aria-hidden="true" />
+          {submitting ? "Sécurisation du paiement…" : `Payer ${formatPrice(cart.total)} en toute sécurité`}
         </button>
       </form>
+
+      {paymentStage !== "idle" && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-space-cadet/35 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Paiement sécurisé simulé">
+          <div className="w-full max-w-sm rounded-3xl border border-white/60 bg-white p-7 text-center shadow-2xl">
+            {paymentStage === "processing" ? (
+              <>
+                <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-alice-blue text-space-cadet">
+                  <LoaderCircle size={30} className="animate-spin" aria-hidden="true" />
+                </span>
+                <h2 className="mt-5 text-xl font-bold text-space-cadet">Sécurisation du paiement</h2>
+                <p className="mt-2 text-sm leading-6 text-space-cadet/65">
+                  Vérification simulée, création de la référence et dépôt sécurisé sur KAKO…
+                </p>
+                <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-alice-blue">
+                  <div className="h-full w-full origin-left animate-pulse rounded-full bg-gargoyle-gas" />
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                  <CheckCircle2 size={32} aria-hidden="true" />
+                </span>
+                <h2 className="mt-5 text-xl font-bold text-space-cadet">Paiement reçu par KAKO</h2>
+                <p className="mt-2 text-sm leading-6 text-space-cadet/65">
+                  {formatPrice(cart.total)} sont conservés en sécurité jusqu’à votre confirmation de réception.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

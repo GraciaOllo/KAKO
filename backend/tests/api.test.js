@@ -114,6 +114,15 @@ describe('0. Santé', () => {
   it('route inconnue : 404', async () => {
     assert.equal((await call('GET', '/nimporte-quoi')).status, 404);
   });
+  it('assistant : répond sans IA aux sujets KAKO et refuse les questions hors périmètre', async () => {
+    assert.equal((await call('POST', '/chat', { body: { message: '   ' } })).status, 400);
+    const welcome = await call('POST', '/chat', { body: { message: 'Bonjour' } });
+    assert.equal(welcome.status, 200);
+    assert.match(welcome.data.answer, /KAKO/);
+    const scoped = await call('POST', '/chat', { body: { message: 'Raconte-moi une blague' } });
+    assert.equal(scoped.status, 200);
+    assert.match(scoped.data.answer, /uniquement.*KAKO/i);
+  });
 });
 
 // =====================================================================
@@ -293,11 +302,17 @@ describe('3. Produits', () => {
 
     assert.equal((await get('')).data.total, 3);
     assert.equal((await get('?q=iph')).data.total, 1, 'recherche partielle, sans tenir compte de la casse');
+    assert.equal((await get('?q=t%C3%A9l%C3%A9phones')).data.total, 1, 'recherche dans les sous-catégories');
+    assert.equal((await get('?q=%C3%A9lectronique')).data.total, 3, 'une catégorie parente inclut ses annonces enfants');
     assert.equal((await get('?categorie=' + racine._id)).data.total, 3, 'inclut les sous-catégories');
     assert.equal((await get('?categorie=' + sousCat._id)).data.total, 1);
     assert.equal((await get('?prixMin=50000&prixMax=100000')).data.total, 1);
     assert.equal((await get('?etat=NEUF,COMME_NEUF')).data.total, 1);
     assert.equal((await get('?ville=douala')).data.total, 1);
+    const assistantProducts = await call('POST', '/chat', { body: { message: 'Quels articles sont disponibles ?' } });
+    assert.equal(assistantProducts.status, 200);
+    assert.match(assistantProducts.data.answer, /Samsung Galaxy/);
+    assert.match(assistantProducts.data.answer, /FCFA/);
     const tri = await get('?sort=-prix&limit=2&page=1');
     assert.deepEqual(tri.data.data.map((p) => p.prix), [150000, 90000]);
     assert.equal(tri.data.pages, 2);
@@ -312,6 +327,40 @@ describe('3. Produits', () => {
     assert.equal(b.data.vues, a.data.vues + 1);
     assert.equal((await call('GET', '/products/abc')).status, 400);
     assert.equal((await call('GET', '/products/65a000000000000000000099')).status, 404);
+  });
+
+  it('signalements : motif obligatoire, compte connecté, un signalement par utilisateur et traitement admin', async () => {
+    assert.equal((await call('POST', '/reports', { body: { produitId: produit._id, motif: 'FAUSSE_ANNONCE' } })).status, 401);
+    assert.equal((await call('POST', '/reports', {
+      token: alice.token,
+      body: { produitId: produit._id, motif: 'FAUSSE_ANNONCE' },
+    })).status, 403, 'un vendeur ne peut pas signaler sa propre annonce');
+    assert.equal((await call('POST', '/reports', {
+      token: bob.token,
+      body: { produitId: produit._id, motif: 'MOTIF_INVALIDE' },
+    })).status, 400);
+
+    const sent = await call('POST', '/reports', {
+      token: bob.token,
+      body: { produitId: produit._id, motif: 'PAIEMENT_HORS_PLATEFORME', details: 'Le vendeur demande un transfert direct.' },
+    });
+    assert.equal(sent.status, 201);
+    assert.match(sent.data.message, /transmis à la modération/);
+    assert.equal((await call('POST', '/reports', {
+      token: bob.token,
+      body: { produitId: produit._id, motif: 'FAUSSE_ANNONCE' },
+    })).status, 409, 'un même utilisateur ne peut pas multiplier les signalements sur la même annonce');
+    assert.equal((await call('GET', '/admin/reports', { token: bob.token })).status, 403);
+
+    const reports = await call('GET', '/admin/reports', { token: root.token });
+    assert.equal(reports.status, 200);
+    assert.equal(reports.data.total, 1);
+    const updated = await call('PATCH', `/admin/reports/${reports.data.data[0]._id}`, {
+      token: root.token,
+      body: { statut: 'EXAMINE' },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.statut, 'EXAMINE');
   });
 
   it("modification : propriétaire seulement ; ajout et suppression d'images", async () => {
@@ -366,7 +415,61 @@ describe('3. Produits', () => {
 });
 
 // =====================================================================
-describe('4. Panier', () => {
+describe('4. Conversations acheteur-vendeur', () => {
+  let annonce;
+  let conversation;
+
+  it('démarrer une conversation depuis une annonce publiée', async () => {
+    annonce = await publish(alice.token, racine._id, { titre: 'Ordinateur à négocier', prix: 200000 });
+    assert.equal((await call('GET', '/conversations')).status, 401);
+    const started = await call('POST', '/conversations', { token: bob.token, body: { produitId: annonce._id } });
+    assert.equal(started.status, 200);
+    assert.equal(started.data.produit._id, annonce._id);
+    assert.equal(started.data.acheteur._id, bob.id);
+    conversation = started.data;
+
+    const reopened = await call('POST', '/conversations', { token: bob.token, body: { produitId: annonce._id } });
+    assert.equal(reopened.data._id, conversation._id, 'une annonce garde une seule conversation par acheteur');
+    assert.equal((await call('POST', '/conversations', { token: alice.token, body: { produitId: annonce._id } })).status, 403);
+  });
+
+  it('messages et propositions accessibles uniquement aux participants', async () => {
+    const sent = await call('POST', `/conversations/${conversation._id}/messages`, {
+      token: bob.token,
+      body: { texte: 'Bonjour, est-ce négociable ?', propositionPrix: 175000 },
+    });
+    assert.equal(sent.status, 201);
+    assert.equal(sent.data.messages.length, 1);
+    assert.equal(sent.data.messages[0].propositionPrix, 175000);
+
+    assert.equal((await call('GET', `/conversations/${conversation._id}`, { token: carl.token })).status, 403);
+    assert.equal((await call('POST', `/conversations/${conversation._id}/messages`, {
+      token: carl.token,
+      body: { texte: 'Message interdit' },
+    })).status, 403);
+    assert.equal((await call('POST', `/conversations/${conversation._id}/messages`, {
+      token: bob.token,
+      body: { propositionPrix: 0 },
+    })).status, 400);
+    const inbox = await call('GET', '/conversations', { token: alice.token });
+    assert.equal(inbox.status, 200);
+    assert.equal(inbox.data.find((item) => item._id === conversation._id).unreadCount, 1);
+
+    await call('GET', `/conversations/${conversation._id}`, { token: alice.token });
+    const readInbox = await call('GET', '/conversations', { token: alice.token });
+    assert.equal(readInbox.data.find((item) => item._id === conversation._id).unreadCount, 0);
+
+    await call('POST', `/conversations/${conversation._id}/messages`, {
+      token: alice.token,
+      body: { texte: 'Je peux accepter cette proposition.' },
+    });
+    const buyerInbox = await call('GET', '/conversations', { token: bob.token });
+    assert.equal(buyerInbox.data.find((item) => item._id === conversation._id).unreadCount, 1);
+  });
+});
+
+// =====================================================================
+describe('5. Panier', () => {
   let article; // vendu par Alice, stock 3
   const quantiteEnBase = async (id) => (await Product.findById(id)).quantite;
 
@@ -424,9 +527,9 @@ describe('4. Panier', () => {
 });
 
 // =====================================================================
-describe('5. Commandes', () => {
+describe('6. Commandes', () => {
   const adresse = { ville: 'Yaoundé', adresse: 'Quartier Bastos, rue 1.234' };
-  let table; // vendue par Alice, stock 2
+  let table; // vendue par Alice, stock 3
   let lampe; // vendue par Root, stock 1
   let commande;
 
@@ -436,7 +539,7 @@ describe('5. Commandes', () => {
     call('POST', '/cart/items', { token, body: { produitId, quantite } });
 
   before(async () => {
-    table = await publish(alice.token, racine._id, { titre: 'Table basse', prix: 20000, quantite: 2 });
+    table = await publish(alice.token, racine._id, { titre: 'Table basse', prix: 20000, quantite: 3 });
     lampe = await publish(root.token, racine._id, { titre: 'Lampe', prix: 3000, quantite: 1 });
   });
 
@@ -445,7 +548,7 @@ describe('5. Commandes', () => {
     await ajouter(bob.token, table._id, 1);
     assert.equal((await commander(bob.token, { modePaiement: 'BITCOIN' })).status, 400);
     assert.equal((await commander(bob.token, { adresseLivraison: { ville: 'Yaoundé' } })).status, 400);
-    assert.equal((await Product.findById(table._id)).quantite, 2, 'aucune réservation en cas de refus');
+    assert.equal((await Product.findById(table._id)).quantite, 3, 'aucune réservation en cas de refus');
     await call('DELETE', '/cart', { token: bob.token });
   });
 
@@ -458,15 +561,19 @@ describe('5. Commandes', () => {
 
     const cmdAlice = r.data.find((o) => o.vendeur === alice.id);
     assert.equal(cmdAlice.total, 40000);
-    assert.equal(cmdAlice.statut, 'EN_ATTENTE');
+    assert.equal(cmdAlice.statut, 'PAYEE');
+    assert.equal(cmdAlice.paiement.statut, 'EN_SECURITE');
+    assert.ok(cmdAlice.paiement.reference.startsWith('SIM-'));
     assert.equal(cmdAlice.items[0].titre, 'Table basse');
     assert.equal(cmdAlice.items[0].prix, 20000);
     assert.match(cmdAlice.reference, /^KAKO-/);
     commande = cmdAlice;
 
     const t = await Product.findById(table._id);
-    assert.equal(t.quantite, 0);
-    assert.equal(t.statut, 'VENDU', 'stock épuisé : annonce vendue');
+    assert.equal(t.quantite, 1, 'seules les quantités commandées sont réservées');
+    assert.equal(t.statut, 'PUBLIE', 'l’annonce reste visible tant qu’il reste du stock');
+    const catalogue = await call('GET', `/products?q=${encodeURIComponent('Table basse')}`);
+    assert.ok(catalogue.data.data.some((product) => product._id === String(table._id)));
     assert.equal((await call('GET', '/cart', { token: bob.token })).data.items.length, 0);
 
     await Product.updateOne({ _id: table._id }, { prix: 99999 });
@@ -486,20 +593,47 @@ describe('5. Commandes', () => {
   it("historiques : achats de Bob (2), ventes d'Alice (1), filtre par statut", async () => {
     const achats = await call('GET', '/orders/me', { token: bob.token });
     assert.equal(achats.data.total, 2);
-    assert.equal((await call('GET', '/orders/me?statut=LIVREE', { token: bob.token })).data.total, 0);
+    assert.equal((await call('GET', '/orders/me?statut=TERMINEE', { token: bob.token })).data.total, 0);
     const ventes = await call('GET', '/orders/sales', { token: alice.token });
     assert.equal(ventes.data.total, 1);
     assert.equal((await call('GET', '/orders/sales', { token: bob.token })).data.total, 0);
   });
 
-  it("statuts : seul le vendeur fait avancer, dans l'ordre PAYEE, EXPEDIEE, LIVREE", async () => {
+  it("statuts sécurisés : vendeur expédie, acheteur confirme, admin libère", async () => {
     const maj = (token, statut) => call('PATCH', `/orders/${commande._id}/statut`, { token, body: { statut } });
-    assert.equal((await maj(bob.token, 'PAYEE')).status, 403, "l'acheteur ne peut pas se déclarer payé");
-    assert.equal((await maj(alice.token, 'EXPEDIEE')).status, 409, 'on ne saute pas une étape');
+    assert.equal((await call('PATCH', `/admin/orders/${commande._id}/liberer`, { token: root.token })).status, 409, 'pas de crédit avant livraison confirmée');
+    assert.equal((await maj(bob.token, 'EXPEDIEE')).status, 403, "l'acheteur ne peut pas expédier");
     assert.equal((await maj(alice.token, 'ARCHIVEE')).status, 400);
-    assert.equal((await maj(alice.token, 'PAYEE')).data.statut, 'PAYEE');
     assert.equal((await maj(alice.token, 'EXPEDIEE')).data.statut, 'EXPEDIEE');
-    assert.equal((await maj(alice.token, 'LIVREE')).data.statut, 'LIVREE');
+
+    assert.equal((await call('PATCH', `/orders/${commande._id}/confirmer-livraison`, { token: alice.token })).status, 403);
+    const confirme = await call('PATCH', `/orders/${commande._id}/confirmer-livraison`, { token: bob.token, body: { commentaire: 'Article reçu' } });
+    assert.equal(confirme.status, 200);
+    assert.equal(confirme.data.statut, 'CONFIRMEE_LIVRAISON');
+    assert.equal((await call('GET', '/users/me/wallet', { token: alice.token })).data.solde, 0, 'pas de crédit avant validation admin');
+    assert.equal((await call('PATCH', `/admin/orders/${commande._id}/liberer`, { token: alice.token })).status, 403, 'seul ADMIN peut valider');
+
+    const escrow = await call('GET', '/admin/orders/escrow', { token: root.token });
+    assert.equal(escrow.status, 200);
+    assert.equal(escrow.data.enAttente.some((o) => o._id === commande._id), true);
+
+    const libere = await call('PATCH', `/admin/orders/${commande._id}/liberer`, { token: root.token });
+    assert.equal(libere.status, 200);
+    assert.equal(libere.data.statut, 'TERMINEE');
+    assert.equal(libere.data.paiement.statut, 'LIBERE');
+    assert.match(libere.data.paiement.referenceDecaissement, /^REL-/);
+    const wallet = await call('GET', '/users/me/wallet', { token: alice.token });
+    assert.equal(wallet.status, 200);
+    assert.equal(wallet.data.simulation, true);
+    assert.equal(wallet.data.solde, 40000);
+    assert.equal(wallet.data.transactions.length, 1);
+    assert.equal(wallet.data.transactions[0].montant, 40000);
+    assert.equal((await call('GET', '/users/me/wallet', { token: bob.token })).data.solde, 0, 'le solde est isolé par utilisateur');
+    const retry = await call('PATCH', `/admin/orders/${commande._id}/liberer`, { token: root.token });
+    assert.equal(retry.status, 200, 'la validation répétée ne doit pas échouer ni créditer une deuxième fois');
+    const walletAfterRetry = await call('GET', '/users/me/wallet', { token: alice.token });
+    assert.equal(walletAfterRetry.data.solde, 40000);
+    assert.equal(walletAfterRetry.data.transactions.length, 1);
   });
 
   it("annulation : remet le stock et rouvre l'annonce ; impossible une fois livrée", async () => {
@@ -515,7 +649,7 @@ describe('5. Commandes', () => {
     assert.equal(l.statut, 'PUBLIE', "l'annonce est de nouveau en vente");
     assert.equal((await annuler(bob.token, lampeCmd._id)).status, 409, 'déjà annulée : pas de double remise en stock');
     assert.equal((await Product.findById(lampe._id)).quantite, 1);
-    assert.equal((await annuler(bob.token, commande._id)).status, 409, 'commande livrée');
+    assert.equal((await annuler(bob.token, commande._id)).status, 409, 'paiement terminé : annulation impossible');
   });
 
   it('dernier exemplaire : deux acheteurs simultanés, un seul réussit', async () => {
@@ -530,14 +664,16 @@ describe('5. Commandes', () => {
     assert.equal(p.statut, 'VENDU');
   });
 
-  it("annonce vendue non ajoutable au panier ; commande impossible avec un panier vide", async () => {
-    assert.equal((await ajouter(carl.token, table._id)).status, 404, 'annonce vendue : plus disponible');
+  it("annonce partiellement vendue reste disponible ; commande impossible avec un panier vide", async () => {
+    assert.equal((await ajouter(carl.token, table._id)).status, 201, 'le stock restant reste achetable');
+    assert.equal((await Product.findById(table._id)).quantite, 1);
+    await call('DELETE', '/cart', { token: carl.token });
     assert.equal((await commander(alice.token)).status, 400, 'panier vide');
   });
 });
 
 // =====================================================================
-describe('6. Statistiques administrateur', () => {
+describe('7. Statistiques administrateur', () => {
   it('GET /admin/stats : ADMIN seulement, chiffres cohérents', async () => {
     assert.equal((await call('GET', '/admin/stats')).status, 401);
     assert.equal((await call('GET', '/admin/stats', { token: bob.token })).status, 403);

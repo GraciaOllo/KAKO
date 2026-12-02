@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bell, Menu, X } from "lucide-react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
+import { errorMessage } from "../../services/api/client";
+import * as conversationService from "../../services/conversationService";
+import type { Conversation } from "../../services/conversationService";
 import Footer from "./Footer";
 import Logo from "./Logo";
 import SearchBar from "./SearchBar";
 import UserNav from "./UserNav";
+import ChatAssistant from "../chat/ChatAssistant";
 
 const NAV_LINKS = [
   { label: "Découvrir", to: "/#trouvailles" },
@@ -16,11 +20,80 @@ const NAV_LINKS = [
 const navLinkClass =
   "rounded-full px-4 py-2 text-sm font-medium text-space-cadet/75 transition hover:bg-alice-blue";
 
+type MessageNotice =
+  | { kind: "message"; conversation: Conversation }
+  | { kind: "error"; text: string };
+
 function AppLayout() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  const [notice, setNotice] = useState<MessageNotice | null>(null);
+  const seenLatest = useRef(new Map<string, string>());
+  const initializedForUser = useRef<string | null>(null);
   const isHome = pathname === "/";
+
+  useEffect(() => {
+    if (!user) {
+      setUnreadMessages(0);
+      setNotice(null);
+      seenLatest.current.clear();
+      initializedForUser.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    const loadNotifications = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const conversations = await conversationService.listConversations();
+        if (cancelled) return;
+        setUnreadMessages(conversations.reduce((total, item) => total + (item.unreadCount ?? 0), 0));
+
+        const firstLoad = initializedForUser.current !== user._id;
+        const newestByConversation = new Map<string, string>();
+        let incoming: Conversation | undefined;
+        for (const conversation of conversations) {
+          const message = conversation.messages.at(-1);
+          if (!message) continue;
+          newestByConversation.set(conversation._id, message._id);
+          const senderId = typeof message.expediteur === "string" ? message.expediteur : message.expediteur._id;
+          if (
+            !firstLoad &&
+            conversation.unreadCount &&
+            senderId !== user._id &&
+            seenLatest.current.get(conversation._id) !== message._id &&
+            pathname !== `/messages/${conversation._id}`
+          ) {
+            incoming = conversation;
+          }
+        }
+        seenLatest.current = newestByConversation;
+        initializedForUser.current = user._id;
+        if (incoming) setNotice({ kind: "message", conversation: incoming });
+      } catch (requestError) {
+        if (!cancelled) setNotice({ kind: "error", text: errorMessage(requestError) });
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void loadNotifications();
+    const interval = window.setInterval(() => void loadNotifications(), 6000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [user?._id, pathname]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(null), 7000);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
 
   // Referme le menu mobile à chaque changement de page
   useEffect(() => {
@@ -55,7 +128,7 @@ function AppLayout() {
           <SearchBar className="mx-auto hidden min-w-0 flex-1 max-w-xl md:flex" />
 
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 md:ml-0">
-            <UserNav />
+            <UserNav unreadMessages={unreadMessages} />
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
@@ -117,6 +190,52 @@ function AppLayout() {
       </main>
 
       <Footer />
+      <ChatAssistant />
+      {notice && (
+        <div className="fixed right-4 top-24 z-[60] w-[min(380px,calc(100vw-2rem))] animate-rise">
+          {notice.kind === "message" ? (
+            <div className="flex items-start gap-3 rounded-2xl border border-space-cadet/10 bg-white p-4 shadow-2xl shadow-space-cadet/20" role="status">
+              <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gargoyle-gas text-space-cadet">
+                <Bell size={18} aria-hidden="true" />
+                <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />
+              </span>
+              <Link
+                to={`/messages/${notice.conversation._id}`}
+                onClick={() => setNotice(null)}
+                className="min-w-0 flex-1 transition hover:opacity-75"
+              >
+                <span className="block text-xs font-bold uppercase tracking-wide text-indigo-soft">Nouveau message</span>
+                <span className="mt-1 block truncate text-sm font-semibold text-space-cadet">
+                  {notice.conversation.produit.titre}
+                </span>
+                <span className="mt-0.5 block truncate text-xs text-space-cadet/65">
+                  {notice.conversation.messages.at(-1)?.texte ||
+                    (notice.conversation.messages.at(-1)?.propositionPrix
+                      ? `Proposition : ${new Intl.NumberFormat("fr-FR").format(notice.conversation.messages.at(-1)?.propositionPrix ?? 0)} F CFA`
+                      : "Ouvrir la conversation")}
+                </span>
+              </Link>
+              <button
+                type="button"
+                aria-label="Fermer la notification"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setNotice(null);
+                }}
+                className="rounded-lg p-1 text-space-cadet/45 hover:bg-alice-blue hover:text-space-cadet"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-rose-200 bg-white p-4 text-sm text-rose-800 shadow-xl" role="alert">
+              Les notifications de messages sont temporairement indisponibles : {notice.text}
+              <button type="button" onClick={() => setNotice(null)} className="ml-2 font-semibold underline">Fermer</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

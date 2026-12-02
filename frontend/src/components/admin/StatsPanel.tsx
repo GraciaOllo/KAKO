@@ -75,6 +75,16 @@ function StatsPanel() {
         <StatCard label="Annonces" value={stats.produits.total} />
         <StatCard label="Commandes" value={stats.commandes.total} />
         <StatCard label="Chiffre d'affaires" value={formatPrice(stats.commandes.chiffreAffaires)} detail="Hors commandes annulées" />
+        <StatCard
+          label="Fonds en sécurité"
+          value={formatPrice(stats.escrow.securise.montant)}
+          detail={`${stats.escrow.securise.nombre} commande(s) en attente de validation`}
+        />
+        <StatCard
+          label="Paiements libérés"
+          value={formatPrice(stats.escrow.libere.montant)}
+          detail={`${stats.escrow.libere.nombre} décaissement(s) simulé(s)`}
+        />
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <Breakdown title="Annonces par statut" rows={productRows} />

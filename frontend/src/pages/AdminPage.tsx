@@ -2,13 +2,17 @@ import { useState } from "react";
 import ModerationPanel from "../components/admin/ModerationPanel";
 import StatsPanel from "../components/admin/StatsPanel";
 import UsersPanel from "../components/admin/UsersPanel";
+import EscrowPanel from "../components/admin/EscrowPanel";
+import ReportsPanel from "../components/admin/ReportsPanel";
 
-type Tab = "apercu" | "utilisateurs" | "annonces";
+type Tab = "apercu" | "utilisateurs" | "annonces" | "signalements" | "paiements";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "apercu", label: "Vue d'ensemble" },
   { id: "utilisateurs", label: "Utilisateurs" },
   { id: "annonces", label: "Modération des annonces" },
+  { id: "signalements", label: "Signalements" },
+  { id: "paiements", label: "Paiements sécurisés" },
 ];
 
 // Espace administrateur : statistiques, comptes et modération
@@ -40,6 +44,8 @@ function AdminPage() {
       {tab === "apercu" && <StatsPanel />}
       {tab === "utilisateurs" && <UsersPanel />}
       {tab === "annonces" && <ModerationPanel />}
+      {tab === "signalements" && <ReportsPanel />}
+      {tab === "paiements" && <EscrowPanel />}
     </div>
   );
 }

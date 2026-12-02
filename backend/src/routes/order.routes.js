@@ -11,6 +11,7 @@ router.get('/me', c.myOrders);
 router.get('/sales', c.mySales);
 router.get('/:id', c.getOrder);
 router.patch('/:id/statut', c.updateStatut);
+router.patch('/:id/confirmer-livraison', c.confirmerLivraison);
 router.patch('/:id/annuler', c.cancelOrder);
 
 export default router;

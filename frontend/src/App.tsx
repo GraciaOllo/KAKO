@@ -6,6 +6,7 @@ import AdminPage from "./pages/AdminPage";
 import CartPage from "./pages/CartPage";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
+import MessagesPage from "./pages/MessagesPage";
 import MyListingsPage from "./pages/MyListingsPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import OrdersPage from "./pages/OrdersPage";
@@ -31,6 +32,8 @@ function App() {
           <Route path="profil" element={<ProfilePage />} />
           <Route path="panier" element={<CartPage />} />
           <Route path="commandes" element={<OrdersPage />} />
+          <Route path="messages" element={<MessagesPage />} />
+          <Route path="messages/:id" element={<MessagesPage />} />
           <Route path="vendre" element={<ProductFormPage />} />
           <Route path="mes-annonces" element={<MyListingsPage />} />
           <Route path="mes-annonces/:id/modifier" element={<ProductFormPage />} />

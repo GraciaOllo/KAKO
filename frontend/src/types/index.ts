@@ -80,8 +80,28 @@ export interface Cart {
 
 // ---------- Commandes ----------
 
-export type OrderStatus = "EN_ATTENTE" | "PAYEE" | "EXPEDIEE" | "LIVREE" | "ANNULEE";
+export type OrderStatus =
+  | "EN_ATTENTE"
+  | "PAYEE"
+  | "EXPEDIEE"
+  | "CONFIRMEE_LIVRAISON"
+  | "TERMINEE"
+  | "ANNULEE";
 export type PaymentMode = "OM" | "MOMO" | "VISA" | "ESPECES";
+export type EscrowStatus = "AUCUN" | "EN_SECURITE" | "LIBERATION_EN_COURS" | "LIBERE" | "REMBOURSE";
+
+export interface PaymentEscrow {
+  reference: string;
+  statut: EscrowStatus;
+  montant: number;
+  payeLe?: string;
+  livraisonConfirmeLe?: string;
+  libereLe?: string;
+  rembourseLe?: string;
+  referenceDecaissement?: string;
+  referenceRemboursement?: string;
+  commentaireAdmin?: string;
+}
 
 export interface OrderItem {
   produit: string;
@@ -106,6 +126,7 @@ export interface Order {
   total: number;
   statut: OrderStatus;
   modePaiement: PaymentMode;
+  paiement?: PaymentEscrow;
   adresseLivraison: DeliveryAddress;
   createdAt: string;
 }

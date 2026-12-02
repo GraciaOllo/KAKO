@@ -43,7 +43,13 @@ async function buildFilter(query, base = {}) {
 
   if (q?.trim()) {
     const rx = new RegExp(escapeRegex(q.trim()), 'i');
+    const matchingCategories = await Category.find({ actif: true, nom: rx }).distinct('_id');
+    const matchingSubcategories = matchingCategories.length
+      ? await Category.find({ actif: true, parent: { $in: matchingCategories } }).distinct('_id')
+      : [];
+    const categoryIds = [...matchingCategories, ...matchingSubcategories];
     filter.$or = [{ titre: rx }, { description: rx }];
+    if (categoryIds.length) filter.$or.push({ categorie: { $in: categoryIds } });
   }
   if (categorie) filter.categorie = { $in: await categoryIdsWithChildren(categorie) };
   if (vendeur) {

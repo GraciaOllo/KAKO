@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { ArrowDownLeft, CircleDollarSign, Clock3, ShieldCheck } from "lucide-react";
 import { Alert, FormField, accentButton, card, inputClass, primaryButton, secondaryButton } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { CITIES, formatDate } from "../lib/format";
 import { errorMessage } from "../services/api/client";
 import * as authService from "../services/authService";
+import * as walletService from "../services/walletService";
+import type { Wallet } from "../services/walletService";
 
 const MIN_PASSWORD = 6;
 
@@ -18,11 +21,31 @@ function ProfilePage() {
   const [ville, setVille] = useState(user?.ville ?? CITIES[0]);
   const [profileMessage, setProfileMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [walletError, setWalletError] = useState("");
 
   const [ancien, setAncien] = useState("");
   const [nouveau, setNouveau] = useState("");
   const [passwordMessage, setPasswordMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    walletService
+      .getMyWallet()
+      .then((data) => {
+        if (!cancelled) {
+          setWallet(data);
+          setWalletError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setWalletError(errorMessage(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!user) return null;
 
@@ -120,6 +143,58 @@ function ProfilePage() {
             {savingProfile ? "Enregistrement…" : "Enregistrer les modifications"}
           </button>
         </form>
+      </section>
+
+      <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-space-cadet via-[#303a70] to-indigo-soft p-6 text-white shadow-lg shadow-space-cadet/15 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="flex items-center gap-2 text-sm font-semibold text-white/75">
+              <CircleDollarSign size={17} aria-hidden="true" />
+              Portefeuille vendeur
+            </p>
+            <p className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+              {wallet ? new Intl.NumberFormat("fr-FR").format(wallet.solde).replace(/[\u202f\u00a0]/g, " ") : "—"}{" "}
+              <span className="text-base font-semibold text-white/70">F CFA</span>
+            </p>
+            <p className="mt-2 max-w-md text-xs leading-5 text-white/65">
+              Les ventes créditées par l’administration apparaissent ici. Le solde est une simulation interne et ne peut pas être retiré ou transféré.
+            </p>
+          </div>
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-gargoyle-gas">
+            <ShieldCheck size={23} aria-hidden="true" />
+          </span>
+        </div>
+        {walletError && <p role="alert" className="mt-4 rounded-xl bg-rose-950/30 px-3 py-2 text-sm text-white">{walletError}</p>}
+        {wallet && (
+          <div className="mt-5 border-t border-white/15 pt-4">
+            <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-white/75">
+              <Clock3 size={14} aria-hidden="true" />
+              Derniers versements
+            </h2>
+            {wallet.transactions.length ? (
+              <ul className="mt-3 space-y-2">
+                {wallet.transactions.slice(0, 5).map((transaction) => (
+                  <li key={`${transaction.commande}-${transaction.reference}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/8 px-3 py-2.5">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <ArrowDownLeft size={15} className="shrink-0 text-emerald-300" aria-hidden="true" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-semibold">{transaction.libelle}</span>
+                        <span className="mt-0.5 block text-[10px] text-white/55">
+                          {new Date(transaction.createdAt).toLocaleDateString("fr-FR")}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="text-sm font-bold text-emerald-200">
+                      +{new Intl.NumberFormat("fr-FR").format(transaction.montant).replace(/[\u202f\u00a0]/g, " ")} F
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-xs text-white/60">Aucun versement approuvé pour le moment.</p>
+            )}
+          </div>
+        )}
       </section>
 
       <section className={card}>

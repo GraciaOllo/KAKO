@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ShieldCheck, Sparkles, X } from "lucide-react";
+import { MessageCircle, ShieldCheck, Sparkles, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import Logo from "./Logo";
 
@@ -102,6 +102,16 @@ function Footer() {
             La marketplace camerounaise pour donner une seconde vie aux objets. Trouvez la bonne affaire, vendez ce
             que vous n'utilisez plus et faites circuler les trouvailles.
           </p>
+          <a
+            href="https://wa.me/237694803404?text=Bonjour%20KAKO%2C%20j%E2%80%99ai%20besoin%20d%E2%80%99aide."
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+          >
+            <MessageCircle size={17} aria-hidden="true" />
+            Contacter KAKO sur WhatsApp
+          </a>
+          <p className="mt-1.5 text-xs text-space-cadet/55">694 803 404</p>
         </div>
 
         {COLUMNS.map((column) => (

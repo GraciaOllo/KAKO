@@ -20,6 +20,20 @@ export const updateMe = handle(async (req, res) => {
   res.json({ user: req.user });
 });
 
+// GET /api/users/me/wallet : portefeuille simulé et opérations récentes
+export const getMyWallet = handle(async (req, res) => {
+  const user = await User.findById(req.user._id).select('portefeuille').lean();
+  if (!user) throw httpError(404, 'Utilisateur introuvable');
+  const transactions = [...(user.portefeuille?.transactions ?? [])]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 50);
+  res.json({
+    solde: user.portefeuille?.solde ?? 0,
+    transactions,
+    simulation: true,
+  });
+});
+
 // PATCH /api/users/me/password  { ancienMotDePasse, nouveauMotDePasse }
 export const changePassword = handle(async (req, res) => {
   const { ancienMotDePasse, nouveauMotDePasse } = req.body;

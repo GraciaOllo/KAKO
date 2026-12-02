@@ -9,14 +9,12 @@ import type { Order, OrderStatus, Paginated, UserRef } from "../types";
 type Tab = "achats" | "ventes";
 
 // Prochaine étape que le vendeur peut déclencher
-const NEXT_STEP: Partial<Record<OrderStatus, { statut: "PAYEE" | "EXPEDIEE" | "LIVREE"; label: string }>> = {
-  EN_ATTENTE: { statut: "PAYEE", label: "Marquer comme payée" },
-  PAYEE: { statut: "EXPEDIEE", label: "Marquer comme expédiée" },
-  EXPEDIEE: { statut: "LIVREE", label: "Marquer comme livrée" },
+const NEXT_STEP: Partial<Record<OrderStatus, { statut: "EXPEDIEE"; label: string }>> = {
+  PAYEE: { statut: "EXPEDIEE", label: "Marquer comme livrée" },
 };
 
 const CANCELLABLE: Record<Tab, OrderStatus[]> = {
-  achats: ["EN_ATTENTE"],
+  achats: ["EN_ATTENTE", "PAYEE"],
   ventes: ["EN_ATTENTE", "PAYEE"],
 };
 
@@ -97,7 +95,11 @@ function OrdersPage() {
         </div>
       </div>
 
-      {justOrdered && <Alert kind="success">Commande enregistrée. Le vendeur va la confirmer avec vous.</Alert>}
+      {justOrdered && (
+        <Alert kind="success">
+          Commande enregistrée en mode simulation : aucun argent réel n’a été débité. Le vendeur indiquera la livraison, puis vous confirmerez la réception avant validation par l’administration.
+        </Alert>
+      )}
       {error && <Alert kind="error">{error}</Alert>}
 
       {loading && !result && <p className="text-space-cadet/70">Chargement…</p>}
@@ -162,8 +164,50 @@ function OrdersPage() {
               <p className="text-lg font-bold text-space-cadet">{formatPrice(order.total)}</p>
             </div>
 
-            {(next || canCancel) && (
+            <div className="mt-4 rounded-xl bg-alice-blue/70 px-4 py-3 text-xs text-space-cadet/70">
+              {order.paiement ? (
+                <>
+                  <p>
+                    Référence de paiement simulé : <strong className="text-space-cadet">{order.paiement.reference}</strong>
+                  </p>
+                  {order.paiement.statut === "EN_SECURITE" && (
+                    <p className="mt-1">
+                      {order.statut === "EXPEDIEE"
+                        ? "Le vendeur indique avoir livré. Confirmez la réception; l’administration vérifiera ensuite le versement simulé."
+                        : "Paiement simulé : le vendeur doit livrer l’article avant votre confirmation de réception."}
+                    </p>
+                  )}
+                  {order.paiement.statut === "LIBERATION_EN_COURS" && (
+                    <p className="mt-1">Validation administrateur en cours; le crédit simulé du vendeur est en traitement.</p>
+                  )}
+                  {order.paiement.referenceDecaissement && (
+                    <p className="mt-1">Référence du versement simulé : <strong>{order.paiement.referenceDecaissement}</strong></p>
+                  )}
+                  {order.paiement.referenceRemboursement && (
+                    <p className="mt-1">Remboursement simulé : <strong>{order.paiement.referenceRemboursement}</strong></p>
+                  )}
+                </>
+              ) : (
+                <p>Ancienne commande : aucun détail de paiement simulé n’est enregistré.</p>
+              )}
+            </div>
+
+            {(next || canCancel || (tab === "achats" && order.statut === "EXPEDIEE")) && (
               <div className="mt-4 flex flex-wrap gap-2">
+                {tab === "achats" && order.statut === "EXPEDIEE" && (
+                  <button
+                    type="button"
+                    className={primaryButton}
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm("Confirmez-vous avoir reçu tous les articles dans l’état convenu ?")) {
+                        void act(order._id, () => orderService.confirmDelivery(order._id));
+                      }
+                    }}
+                  >
+                    Confirmer la réception
+                  </button>
+                )}
                 {next && (
                   <button
                     type="button"
@@ -180,7 +224,7 @@ function OrdersPage() {
                     className={secondaryButton}
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm("Annuler cette commande ? Les articles seront remis en vente.")) {
+                      if (window.confirm("Annuler cette commande ? Les articles seront remis en vente et les fonds simulés remboursés.")) {
                         void act(order._id, () => orderService.cancelOrder(order._id));
                       }
                     }}

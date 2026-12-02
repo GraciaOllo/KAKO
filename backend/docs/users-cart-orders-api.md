@@ -12,6 +12,7 @@ Les routes Produits et Catégories sont décrites dans `products-api.md`.
 | POST | `/auth/login` | Public | `{ email, motDePasse }` -> `{ token, user }` |
 | GET | `/auth/me` | Connecté | `{ user }` |
 | PATCH | `/users/me` | Connecté | `{ nom?, telephone?, ville? }` -> `{ user }` |
+| GET | `/users/me/wallet` | Connecté | `{ solde, transactions, simulation: true }` : portefeuille virtuel du compte connecté |
 | PATCH | `/users/me/password` | Connecté | `{ ancienMotDePasse, nouveauMotDePasse }` |
 
 Un compte peut acheter et vendre : il n'y a que deux rôles, `USER` (défaut) et `ADMIN`. Le rôle ne peut pas être choisi à l'inscription.
@@ -44,17 +45,21 @@ Le total ne compte que les articles disponibles. Le stock n'est pas réservé pa
 
 | Méthode | Route | Accès | Description |
 |---|---|---|---|
-| POST | `/orders` | Acheteur | `{ adresseLivraison: { ville, adresse, telephone? }, modePaiement: 'OM' \| 'MOMO' \| 'VISA' \| 'ESPECES' }` : valide le panier, réserve le stock, crée une commande par vendeur (201, tableau), vide le panier |
+| POST | `/orders` | Acheteur | `{ adresseLivraison: { ville, adresse, telephone? }, modePaiement: 'OM' \| 'MOMO' \| 'VISA' \| 'ESPECES' }` : valide le panier, réserve uniquement les quantités commandées, crée une commande par vendeur (201, tableau), vide le panier |
 | GET | `/orders/me?statut=&page=&limit=` | Acheteur | Historique de mes achats |
 | GET | `/orders/sales?statut=&page=&limit=` | Vendeur | Commandes reçues pour mes annonces |
 | GET | `/orders/:id` | Acheteur, vendeur concerné ou admin | Détail |
-| PATCH | `/orders/:id/statut` | Vendeur ou admin | `{ statut: 'PAYEE' \| 'EXPEDIEE' \| 'LIVREE' }`, dans cet ordre |
-| PATCH | `/orders/:id/annuler` | Acheteur (EN_ATTENTE), vendeur (EN_ATTENTE ou PAYEE), admin | Annule et remet les articles en vente |
+| PATCH | `/orders/:id/statut` | Vendeur | `{ statut: 'EXPEDIEE' }` : le vendeur déclare l’article livré |
+| PATCH | `/orders/:id/confirmer-livraison` | Acheteur concerné | Confirme la réception ; la validation admin reste requise |
+| PATCH | `/orders/:id/annuler` | Acheteur, vendeur ou admin selon l’état | Annule si autorisé et remet le stock réservé en vente |
+| GET | `/admin/orders/escrow` | Admin | Liste les livraisons confirmées à valider |
+| PATCH | `/admin/orders/:id/liberer` | Admin | Après confirmation acheteur, crédite une seule fois le portefeuille virtuel du vendeur |
+| PATCH | `/admin/orders/:id/rembourser` | Admin | Annule et rembourse la commande simulée |
 
-Statuts : `EN_ATTENTE` -> `PAYEE` -> `EXPEDIEE` -> `LIVREE`, ou `ANNULEE`.
-Quand le stock d'une annonce tombe à 0, elle passe à `VENDU` ; une annulation la rouvre (`PUBLIE`).
+Flux : commande simulée (`PAYEE`) -> vendeur déclare la livraison (`EXPEDIEE`) -> acheteur confirme (`CONFIRMEE_LIVRAISON`) -> admin valide le dossier et crédite le portefeuille virtuel (`TERMINEE`). Une annulation ou un remboursement remet le stock réservé en vente.
+Seules les quantités commandées sont réservées. Si le stock restant est supérieur à 0, l'annonce reste `PUBLIE`; elle passe à `VENDU` uniquement lorsque le stock tombe à 0.
 Chaque commande garde un instantané du titre, du prix et de l'image au moment de l'achat.
-Il n'y a pas de passerelle de paiement : le vendeur confirme la réception du paiement en passant la commande à `PAYEE`.
+Les paiements et le portefeuille sont une simulation interne : aucune somme réelle n'est débitée, détenue, transférée ou retirable. Le solde vendeur augmente uniquement après confirmation acheteur et validation admin.
 
 ## Utilisation côté frontend
 

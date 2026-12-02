@@ -56,6 +56,11 @@ export interface AdminStats {
   utilisateurs: { total: number; actifs: number };
   produits: { total: number; parStatut: Partial<Record<ProductStatus, number>> };
   commandes: { total: number; parStatut: Record<string, number>; chiffreAffaires: number };
+  escrow: {
+    securise: { montant: number; nombre: number };
+    libere: { montant: number; nombre: number };
+    rembourse: { montant: number; nombre: number };
+  };
 }
 
 export interface UserFilters {

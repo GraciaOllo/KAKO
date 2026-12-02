@@ -1,7 +1,22 @@
-import type { AdminStats, Paginated, Role, User, UserFilters } from "../types";
+import type { AdminStats, Order, Paginated, Role, User, UserFilters } from "../types";
+
+export interface EscrowSummary {
+  enAttente: Order[];
+  securise: { montant: number; nombre: number };
+  libere: { montant: number; nombre: number };
+  rembourse: { montant: number; nombre: number };
+}
 import { apiFetch } from "./api/client";
 
 export const getStats = () => apiFetch<AdminStats>("/admin/stats");
+
+export const getEscrowSummary = () => apiFetch<EscrowSummary>("/admin/orders/escrow");
+
+export const releaseEscrow = (id: string, commentaire?: string) =>
+  apiFetch<Order>(`/admin/orders/${id}/liberer`, { method: "PATCH", body: { commentaire } });
+
+export const refundEscrow = (id: string, commentaire?: string) =>
+  apiFetch<Order>(`/admin/orders/${id}/rembourser`, { method: "PATCH", body: { commentaire } });
 
 export const listUsers = (filters: UserFilters = {}) => {
   const search = new URLSearchParams();

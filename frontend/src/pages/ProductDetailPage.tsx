@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, MapPin, Minus, Plus, ShoppingCart, User as UserIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, MapPin, MessageCircle, Minus, Plus, ShoppingCart, User as UserIcon, X } from "lucide-react";
 import ProductImage from "../components/products/ProductImage";
 import { Alert, accentButton, card, primaryButton, secondaryButton } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
@@ -9,6 +10,9 @@ import { formatDate, formatPrice } from "../lib/format";
 import { CONDITION_LABELS } from "../lib/labels";
 import { ApiError, errorMessage } from "../services/api/client";
 import * as productService from "../services/productService";
+import * as conversationService from "../services/conversationService";
+import * as reportService from "../services/reportService";
+import type { ReportReason } from "../services/reportService";
 import type { Product } from "../types";
 
 // Page détail d'une annonce : galerie, informations, vendeur et ajout au panier
@@ -25,6 +29,13 @@ function ProductDetailPage() {
   const [selected, setSelected] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [adding, setAdding] = useState(false);
+  const [startingConversation, setStartingConversation] = useState(false);
+  const [conversationError, setConversationError] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<ReportReason>("FAUSSE_ANNONCE");
+  const [reportDetails, setReportDetails] = useState("");
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportFeedback, setReportFeedback] = useState("");
   const [feedback, setFeedback] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
   useEffect(() => {
@@ -87,6 +98,53 @@ function ProductDetailPage() {
       setFeedback({ kind: "error", text: errorMessage(err) });
     } finally {
       setAdding(false);
+    }
+  };
+
+  const handleContactSeller = async () => {
+    if (!user) {
+      navigate("/connexion", { state: { from: location.pathname } });
+      return;
+    }
+
+    setConversationError("");
+    setStartingConversation(true);
+    try {
+      const conversation = await conversationService.startConversation(product._id);
+      navigate(`/messages/${conversation._id}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        navigate("/connexion", { state: { from: location.pathname } });
+        return;
+      }
+      setConversationError(errorMessage(err));
+    } finally {
+      setStartingConversation(false);
+    }
+  };
+
+  const handleReport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!user) {
+      navigate("/connexion", { state: { from: location.pathname } });
+      return;
+    }
+
+    setSubmittingReport(true);
+    setReportFeedback("");
+    try {
+      const response = await reportService.createReport(product._id, reportReason, reportDetails);
+      setReportFeedback(response.message);
+      setReportOpen(false);
+      setReportDetails("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        navigate("/connexion", { state: { from: location.pathname } });
+        return;
+      }
+      setReportFeedback(errorMessage(err));
+    } finally {
+      setSubmittingReport(false);
     }
   };
 
@@ -194,6 +252,16 @@ function ProductDetailPage() {
                   {adding ? "Ajout…" : "Ajouter au panier"}
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={handleContactSeller}
+                disabled={startingConversation}
+                className={`${secondaryButton} w-full`}
+              >
+                <MessageCircle size={17} aria-hidden="true" />
+                {startingConversation ? "Ouverture de la conversation…" : "Discuter du prix avec le vendeur"}
+              </button>
+              {conversationError && <Alert kind="error">{conversationError}</Alert>}
               {!user && (
                 <p className="text-xs text-space-cadet/60">Vous devrez vous connecter pour finaliser votre achat.</p>
               )}
@@ -219,6 +287,72 @@ function ProductDetailPage() {
         <h2 className="text-lg font-bold text-space-cadet">Description</h2>
         <p className="mt-3 whitespace-pre-line leading-7 text-space-cadet/80">{product.description}</p>
       </section>
+
+      {!isOwner && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle size={20} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
+              <div>
+                <h2 className="font-semibold text-space-cadet">Un problème avec cette annonce ?</h2>
+                <p className="mt-1 text-sm text-space-cadet/70">Signalez les annonces suspectes à l’équipe de modération.</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setReportFeedback("");
+                setReportOpen((current) => !current);
+              }}
+              className="rounded-xl border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-900 transition hover:bg-amber-100"
+            >
+              {reportOpen ? "Annuler" : "Signaler cette annonce"}
+            </button>
+          </div>
+
+          {reportFeedback && <Alert kind={reportFeedback.startsWith("Merci") ? "success" : "error"}>{reportFeedback}</Alert>}
+
+          {reportOpen && (
+            <form onSubmit={handleReport} className="mt-4 space-y-3 border-t border-amber-200 pt-4">
+              <label htmlFor="report-reason" className="block text-sm font-semibold text-space-cadet">
+                Pourquoi signalez-vous cette annonce ?
+              </label>
+              <select
+                id="report-reason"
+                value={reportReason}
+                onChange={(event) => setReportReason(event.target.value as ReportReason)}
+                className="w-full rounded-xl border border-space-cadet/15 bg-white px-3 py-2.5 text-sm text-space-cadet outline-none focus:border-space-cadet"
+              >
+                {Object.entries(reportService.REPORT_REASONS).map(([reason, label]) => (
+                  <option key={reason} value={reason}>{label}</option>
+                ))}
+              </select>
+              <label htmlFor="report-details" className="block text-sm font-semibold text-space-cadet">
+                Détails utiles (facultatif)
+              </label>
+              <textarea
+                id="report-details"
+                value={reportDetails}
+                onChange={(event) => setReportDetails(event.target.value)}
+                maxLength={1000}
+                rows={3}
+                placeholder="Expliquez brièvement ce qui vous semble suspect."
+                className="w-full resize-y rounded-xl border border-space-cadet/15 bg-white px-3 py-2.5 text-sm text-space-cadet outline-none focus:border-space-cadet"
+              />
+              <p className="text-xs text-space-cadet/60">Un seul signalement par compte et par annonce. Votre identité reste réservée à l’équipe KAKO.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="submit" disabled={submittingReport} className={primaryButton}>
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  {submittingReport ? "Envoi…" : "Envoyer le signalement"}
+                </button>
+                <button type="button" onClick={() => setReportOpen(false)} className={secondaryButton}>
+                  <X size={15} aria-hidden="true" /> Annuler
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
     </div>
   );
 }

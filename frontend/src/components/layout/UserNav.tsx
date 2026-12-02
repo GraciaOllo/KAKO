@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronDown, Heart, LogOut, Package, Plus, Search, ShieldCheck, ShoppingBag, Store, User as UserIcon } from "lucide-react";
+import { ChevronDown, Heart, LogOut, MessageCircle, Package, Plus, Search, ShieldCheck, ShoppingBag, Store, User as UserIcon } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCart } from "../../contexts/CartContext";
@@ -37,7 +37,7 @@ function MenuLink({ to, icon, children, onClick }: { to: string; icon: ReactNode
 }
 
 // Menu du compte connecté : profil, annonces, commandes, administration, déconnexion
-function AccountMenu() {
+function AccountMenu({ unreadMessages }: { unreadMessages: number }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -98,6 +98,9 @@ function AccountMenu() {
           <MenuLink to="/commandes" icon={<Package size={16} aria-hidden="true" />} onClick={close}>
             Mes commandes
           </MenuLink>
+          <MenuLink to="/messages" icon={<MessageCircle size={16} aria-hidden="true" />} onClick={close}>
+            Mes conversations{unreadMessages > 0 ? ` · ${unreadMessages} non lu${unreadMessages > 1 ? "s" : ""}` : ""}
+          </MenuLink>
           {user.role === "ADMIN" && (
             <MenuLink to="/admin" icon={<ShieldCheck size={16} aria-hidden="true" />} onClick={close}>
               Administration
@@ -119,7 +122,7 @@ function AccountMenu() {
 }
 
 // Actions de l'en-tête : recherche, favoris, panier, compte, bouton Vendre
-function UserNav() {
+function UserNav({ unreadMessages = 0 }: { unreadMessages?: number }) {
   const { user } = useAuth();
   const { count: cartCount } = useCart();
   const { count: favoritesCount } = useFavorites();
@@ -147,8 +150,20 @@ function UserNav() {
         <Badge value={user ? cartCount : 0} />
       </Link>
 
+      {user && (
+        <Link
+          to="/messages"
+          className={iconButton}
+          aria-label={`Messages${unreadMessages > 0 ? `, ${unreadMessages} non lu(s)` : ""}`}
+          title={unreadMessages > 0 ? `${unreadMessages} message(s) non lu(s)` : "Mes conversations"}
+        >
+          <MessageCircle size={17} aria-hidden="true" />
+          {unreadMessages > 0 && <Badge value={unreadMessages} />}
+        </Link>
+      )}
+
       {user ? (
-        <AccountMenu />
+        <AccountMenu unreadMessages={unreadMessages} />
       ) : (
         <Link
           to="/connexion"

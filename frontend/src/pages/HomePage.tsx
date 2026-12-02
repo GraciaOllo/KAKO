@@ -8,14 +8,14 @@ import HeroSection from "../components/home/HeroSection";
 import SellerCtaBanner from "../components/home/SellerCtaBanner";
 import TrustStrip from "../components/home/TrustStrip";
 import ProductCard from "../components/products/ProductCard";
-import { Alert, Pagination, primaryButton, secondaryButton } from "../components/ui";
+import { Alert, primaryButton, secondaryButton } from "../components/ui";
 import { useFavorites } from "../contexts/FavoritesContext";
 import { CITIES } from "../lib/format";
 import { errorMessage } from "../services/api/client";
 import * as productService from "../services/productService";
 import type { Category, Paginated, Product } from "../types";
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 50;
 
 const HOME_SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "-createdAt", label: "Trier : recommandés" },
@@ -91,7 +91,6 @@ function HomePage() {
   const cityToolbarRef = useRef<HTMLSelectElement>(null);
 
   const query = params.toString();
-  const page = Number(params.get("page")) || 1;
   const showingFavorites = params.get("favoris") === "1";
 
   // Synchronise le brouillon de filtres lorsque l'URL change (barre de recherche, pied de page, favoris)
@@ -136,31 +135,44 @@ function HomePage() {
 
     setLoading(true);
     setError("");
+    setResult(null);
 
-    productService
-      .listProducts({
-        q: search.get("q") ?? undefined,
-        categorie: search.get("categorie") ?? undefined,
-        prixMin: search.get("prixMin") ?? undefined,
-        prixMax: search.get("prixMax") ?? undefined,
-        etat: search.get("etat") ?? undefined,
-        ville: search.get("ville") ?? undefined,
-        sort: search.get("sort") ?? undefined,
-        page: Number(search.get("page")) || 1,
-        limit: PAGE_SIZE,
-      })
-      .then((data) => {
+    const filters = {
+      q: search.get("q") ?? undefined,
+      categorie: search.get("categorie") ?? undefined,
+      prixMin: search.get("prixMin") ?? undefined,
+      prixMax: search.get("prixMax") ?? undefined,
+      etat: search.get("etat") ?? undefined,
+      ville: search.get("ville") ?? undefined,
+      sort: search.get("sort") ?? undefined,
+      limit: PAGE_SIZE,
+    };
+
+    const loadCatalog = async () => {
+      const firstPage = await productService.listProducts({ ...filters, page: 1 });
+      if (cancelled) return;
+      let allProducts = firstPage.data;
+      setResult({ ...firstPage, data: allProducts });
+
+      for (let currentPage = 2; currentPage <= firstPage.pages; currentPage += 1) {
+        const nextPage = await productService.listProducts({ ...filters, page: currentPage });
         if (cancelled) return;
-        setResult(data);
-        if (isUnfiltered) {
-          setCatalogTotal(data.total);
-          const techSlugs = new Set(["electronique", "telephones", "ordinateurs", "accessoires-electroniques", "audio-et-tv"]);
-          const techPrices = data.data
-            .filter((p) => typeof p.categorie === "object" && techSlugs.has(p.categorie.slug) && p.prix > 0)
-            .map((p) => p.prix);
-          if (techPrices.length > 0) setMinTechPrice(Math.min(...techPrices));
-        }
-      })
+        const knownIds = new Set(allProducts.map((product) => product._id));
+        allProducts = [...allProducts, ...nextPage.data.filter((product) => !knownIds.has(product._id))];
+        setResult({ ...nextPage, data: allProducts });
+      }
+
+      if (isUnfiltered) {
+        setCatalogTotal(firstPage.total);
+        const techSlugs = new Set(["electronique", "telephones", "ordinateurs", "accessoires-electroniques", "audio-et-tv"]);
+        const techPrices = allProducts
+          .filter((p) => typeof p.categorie === "object" && techSlugs.has(p.categorie.slug) && p.prix > 0)
+          .map((p) => p.prix);
+        if (techPrices.length > 0) setMinTechPrice(Math.min(...techPrices));
+      }
+    };
+
+    loadCatalog()
       .catch((err) => {
         if (!cancelled) setError(errorMessage(err));
       })
@@ -258,13 +270,6 @@ function HomePage() {
 
   const handleToggleFavorites = () => {
     update({ favoris: !draft.favoris }, true);
-    scrollToCatalog();
-  };
-
-  const changePage = (nextPage: number) => {
-    const search = new URLSearchParams(params);
-    search.set("page", String(nextPage));
-    setParams(search);
     scrollToCatalog();
   };
 
@@ -473,8 +478,10 @@ function HomePage() {
               </div>
             )}
 
-            {!showingFavorites && result && (
-              <Pagination page={page} pages={result.pages} onChange={changePage} />
+            {loading && result && !showingFavorites && (
+              <p className="text-center text-sm text-space-cadet/60" role="status">
+                Chargement des autres articles du catalogue…
+              </p>
             )}
           </div>
         </div>

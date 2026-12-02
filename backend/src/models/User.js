@@ -4,6 +4,18 @@ import bcrypt from 'bcryptjs';
 export const ROLES = ['USER', 'ADMIN'];
 export const MIN_PASSWORD_LENGTH = 6;
 
+const walletTransactionSchema = new mongoose.Schema(
+  {
+    type: { type: String, enum: ['CREDIT_VENTE'], required: true },
+    commande: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
+    reference: { type: String, required: true },
+    montant: { type: Number, required: true, min: 0 },
+    libelle: { type: String, required: true, maxlength: 160 },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
 const userSchema = new mongoose.Schema(
   {
     nom: { type: String, required: [true, 'Le nom est obligatoire'], trim: true, minlength: 2, maxlength: 60 },
@@ -21,7 +33,11 @@ const userSchema = new mongoose.Schema(
     ville: { type: String, trim: true, maxlength: 80 },
     // Un même compte peut acheter et vendre : seul ADMIN est un rôle particulier
     role: { type: String, enum: ROLES, default: 'USER' },
-    actif: { type: Boolean, default: true }
+    actif: { type: Boolean, default: true },
+    portefeuille: {
+      solde: { type: Number, default: 0, min: 0 },
+      transactions: { type: [walletTransactionSchema], default: [] },
+    },
   },
   {
     timestamps: true,
